@@ -98,10 +98,10 @@ github.com/benjaminnkem/minimatch-go v0.1.0 h1:PLkh6BwWVnOJecrubkWEtouAIodcY0GBv
 github.com/benjaminnkem/minimatch-go v0.1.0/go.mod h1:FA/2r/6iKqmdJPS6cCacuE9vtW5XdmI+VqwAoOMddtM=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
-github.com/betterleaks/betterleaks/v2 v2.0.0-rc.9 h1:AnT2U3A8u/zLDB73PUokqtG0wWsY6Ok86XJoe0AGIqI=
-github.com/betterleaks/betterleaks/v2 v2.0.0-rc.9/go.mod h1:9UZPALGLtKDVmKr5qQJVjKcAMPErG+9cpNaZJb8EpnQ=
-github.com/betterleaks/go-re2 v1.11.0-betterleaks.3 h1:89efHsGJOOCl1KH6GxBtixZNBkNzYIlKPtmQJizCBXU=
-github.com/betterleaks/go-re2 v1.11.0-betterleaks.3/go.mod h1:UzEofSJPdMG4B9tgB7ExxybS/jEV4nZxVdd2T5PcsEY=
+github.com/betterleaks/betterleaks/v2 v2.0.0-rc.15 h1:c2vl0jZuKRtedHIrf10R8mGVxndfF85lVI8pirVWQsI=
+github.com/betterleaks/betterleaks/v2 v2.0.0-rc.15/go.mod h1:NmJlkum2SRcZqMJFSjI7h89y3oGJWbqvUTv5AguR7Zo=
+github.com/betterleaks/go-re2 v1.13.1-betterleaks.1 h1:A9NawnbJvStvOTGm3lrVOS1AwsFQQ8paB50e1cfQIT4=
+github.com/betterleaks/go-re2 v1.13.1-betterleaks.1/go.mod h1:93Q1KHLWHF0LL54fosJjSCy97zRaTkVDaQH9lAviZOw=
 github.com/bmatcuk/doublestar/v4 v4.10.0 h1:zU9WiOla1YA122oLM6i4EXvGW62DvKZVxIe6TYWexEs=
 github.com/bmatcuk/doublestar/v4 v4.10.0/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
 github.com/bndr/gojenkins v1.2.0 h1:iomz/HKK5HlmQ1a65Qc3ejd6i1z6MtcyI85GZYetMxI=
