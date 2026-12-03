@@ -276,29 +276,23 @@ func TestGLRenovateBots(t *testing.T) {
 	assert.NotContains(t, stderr, "fatal")
 }
 
-func skipRenovateContainerProbeIfUnavailable(t *testing.T) {
+func skipRenovateProbeIfUnavailable(t *testing.T) {
 	t.Helper()
 
 	if testing.Short() {
-		t.Skip("Skipping docker-backed renovate contract test in short mode")
+		t.Skip("Skipping Renovate contract test in short mode")
 	}
 
 	if runtime.GOOS == "windows" {
-		t.Skip("Skipping docker-backed renovate contract test on Windows: renovate/renovate:latest does not provide a Windows container image")
-	}
-
-	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skipf("Skipping contract test because docker is not available: %v", err)
+		t.Skip("Skipping Renovate contract test on Windows: the generated wrapper requires a Unix shell")
 	}
 
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skipf("Skipping contract test because git is not available: %v", err)
 	}
 
-	dockerInfoCtx, dockerInfoCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer dockerInfoCancel()
-	if err := exec.CommandContext(dockerInfoCtx, "docker", "info").Run(); err != nil {
-		t.Skipf("Skipping contract test because docker daemon is unavailable: %v", err)
+	if _, err := exec.LookPath("npx"); err != nil {
+		t.Skipf("Skipping host Renovate probe because npx is unavailable: %v", err)
 	}
 }
 
@@ -390,14 +384,7 @@ func captureAutodiscoveryRepoFiles(t *testing.T) map[string]capturedRepoFile {
 func materializeAutodiscoveryRepoFixture(t *testing.T, filesSnapshot map[string]capturedRepoFile) string {
 	t.Helper()
 
-	workspaceDir, err := os.MkdirTemp("/workspaces/pipeleek", ".tmp-renovate-fixture-*")
-	if err != nil {
-		workspaceDir = t.TempDir()
-	} else {
-		t.Cleanup(func() {
-			_ = os.RemoveAll(workspaceDir)
-		})
-	}
+	workspaceDir := t.TempDir()
 	repoDir := filepath.Join(workspaceDir, "repo")
 	requireNoError := func(err error, msg string) {
 		if err != nil {
@@ -513,7 +500,7 @@ func startGitDaemonForRepo(t *testing.T, repoDir string) string {
 		"--export-all",
 		"--enable=receive-pack",
 		"--base-path="+serveRoot,
-		"--listen=0.0.0.0",
+		"--listen=127.0.0.1",
 		"--port="+strconv.Itoa(port),
 		serveRoot,
 	)
@@ -541,14 +528,14 @@ func startGitDaemonForRepo(t *testing.T, repoDir string) string {
 func runRenovateProbeWithHostNpx(t *testing.T, repoDir, endpoint string) string {
 	t.Helper()
 
-	probeCtx, probeCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	probeCtx, probeCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer probeCancel()
 
 	cmd := exec.CommandContext(
 		probeCtx,
 		"npx",
 		"-y",
-		"-p", "node@24.11.0",
+		"-p", "node@24",
 		"-p", "renovate@latest",
 		"renovate",
 		"--platform=gitlab",
@@ -625,7 +612,7 @@ func startMockGitLabAutodiscoveryAPI(t *testing.T, cloneURL string) (string, fun
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(projectPayload))
 	})
-	mux.HandleFunc("/api/v4/projects/group/contract-repo/merge_requests", func(w http.ResponseWriter, r *http.Request) {
+	mergeRequests := func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		if r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusCreated)
@@ -634,7 +621,9 @@ func startMockGitLabAutodiscoveryAPI(t *testing.T, cloneURL string) (string, fun
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("[]"))
-	})
+	}
+	mux.HandleFunc("/api/v4/projects/group/contract-repo/merge_requests", mergeRequests)
+	mux.HandleFunc("/api/v4/projects/group%2Fcontract-repo/merge_requests", mergeRequests)
 	mux.HandleFunc("/api/v4/projects/group/contract-repo/repository/commits/main/statuses", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		w.WriteHeader(http.StatusOK)
@@ -645,16 +634,7 @@ func startMockGitLabAutodiscoveryAPI(t *testing.T, cloneURL string) (string, fun
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("[]"))
 	})
-	mux.HandleFunc("/api/v4/projects/123/merge_requests", func(w http.ResponseWriter, r *http.Request) {
-		record(r)
-		if r.Method == http.MethodPost {
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"iid":2,"title":"Renovate Update","state":"opened","web_url":"https://gitlab.local/group/contract-repo/-/merge_requests/2"}`))
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("[]"))
-	})
+	mux.HandleFunc("/api/v4/projects/123/merge_requests", mergeRequests)
 	mux.HandleFunc("/api/v4/projects/123/repository/commits/main/statuses", func(w http.ResponseWriter, r *http.Request) {
 		record(r)
 		w.WriteHeader(http.StatusOK)
@@ -681,7 +661,7 @@ func startMockGitLabAutodiscoveryAPI(t *testing.T, cloneURL string) (string, fun
 			_, _ = w.Write([]byte(`{}`))
 		}
 	}))
-	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to bind mock gitlab listener: %v", err)
 	}
@@ -701,6 +681,27 @@ func startMockGitLabAutodiscoveryAPI(t *testing.T, cloneURL string) (string, fun
 	}
 
 	return endpoint, dumpRequests
+}
+
+func TestMockGitLabAutodiscoveryMergeRequest(t *testing.T) {
+	endpoint, _ := startMockGitLabAutodiscoveryAPI(t, "git://127.0.0.1/contract-repo.git")
+	for _, project := range []string{"123", "group/contract-repo", "group%2Fcontract-repo"} {
+		t.Run(project, func(t *testing.T) {
+			resp, err := http.Post(endpoint+"projects/"+project+"/merge_requests", "application/json", strings.NewReader(`{}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			assert.Equal(t, http.StatusCreated, resp.StatusCode)
+			var mr struct {
+				Title string `json:"title"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&mr); err != nil {
+				t.Fatal(err)
+			}
+			assert.NotEmpty(t, mr.Title)
+		})
+	}
 }
 
 func runRenovateProbe(t *testing.T, renovateCtx context.Context, containerName, endpoint string) string {
@@ -818,25 +819,25 @@ func tailForDiagnostics(value string, max int) string {
 }
 
 func TestGLRenovateAutodiscovery_RenovateLatestPicksUpMavenWrapperExploit(t *testing.T) {
-	skipRenovateContainerProbeIfUnavailable(t)
-	if _, err := exec.LookPath("npx"); err != nil {
-		t.Skipf("Skipping host Renovate probe because npx is unavailable: %v", err)
-	}
+	skipRenovateProbeIfUnavailable(t)
 	filesSnapshot := captureAutodiscoveryRepoFiles(t)
+	proofPath := filepath.Join(t.TempDir(), "exploit-executed.txt")
+	exploit := filesSnapshot["exploit.sh"]
+	quotedProofPath := "'" + strings.ReplaceAll(proofPath, "'", "'\"'\"'") + "'"
+	exploit.Content = strings.ReplaceAll(exploit.Content, "/tmp/pipeleek-exploit-executed.txt", quotedProofPath)
+	filesSnapshot["exploit.sh"] = exploit
 	repoDir := materializeAutodiscoveryRepoFixture(t, filesSnapshot)
 	cloneURL := startGitDaemonForRepo(t, repoDir)
 	endpoint, dumpRequests := startMockGitLabAutodiscoveryAPI(t, cloneURL)
 
-	// Remove any stale proof file from a previous run to avoid false positives.
-	_ = os.Remove("/tmp/pipeleek-exploit-executed.txt")
-
 	renovateOutput := runRenovateProbeWithHostNpx(t, repoDir, endpoint)
 
-	proofBytes, proofErr := os.ReadFile("/tmp/pipeleek-exploit-executed.txt")
+	proofBytes, proofErr := os.ReadFile(proofPath)
 	proofFound := proofErr == nil
 	if !proofFound {
 		t.Fatalf(
-			"expected Renovate to trigger the generated wrapper exploit path, but /tmp/pipeleek-exploit-executed.txt was not created\nrenovate output tail:\n%s\nmock gitlab requests:\n%s",
+			"expected Renovate to trigger the generated wrapper exploit path, but %s was not created\nrenovate output tail:\n%s\nmock gitlab requests:\n%s",
+			proofPath,
 			tailForDiagnostics(renovateOutput, 12000),
 			dumpRequests(),
 		)
