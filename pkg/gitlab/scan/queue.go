@@ -129,13 +129,13 @@ func enqueueItem(queue diskqueue.Interface, qType QueueItemType, meta QueueMeta,
 		log.Error().Str("type", string(qType)).Err(err).Msg("Failed marshalling job item")
 		return
 	}
+	wg.Add(1)
 	err = queue.Put(itemBytes)
 	if err != nil {
+		wg.Done()
 		log.Error().Str("type", string(qType)).Err(err).Msg("Failed put'ing the queue item")
 		return
 	}
-
-	wg.Add(1)
 }
 
 func analyzeJobTrace(git *gitlab.Client, item QueueItem, options *ScanOptions) {

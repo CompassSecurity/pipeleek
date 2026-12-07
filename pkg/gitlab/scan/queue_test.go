@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -110,6 +111,61 @@ func TestEnqueueItem_Marshaling(t *testing.T) {
 		t.Fatal("timeout waiting for queue item")
 	}
 	wg.Wait()
+}
+
+type testPutQueue struct {
+	diskqueue.Interface
+	put func([]byte) error
+}
+
+func (q testPutQueue) Put(item []byte) error {
+	return q.put(item)
+}
+
+func TestEnqueueItem_RegistersBeforePublishing(t *testing.T) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	waiting := make(chan struct{})
+	done := make(chan struct{})
+	q := testPutQueue{put: func([]byte) error {
+		wg.Done()
+		go func() {
+			close(waiting)
+			wg.Wait()
+			close(done)
+		}()
+		<-waiting
+		select {
+		case <-done:
+			t.Error("wait group completed while the producer was still active")
+		case <-time.After(100 * time.Millisecond):
+		}
+		return nil
+	}}
+
+	enqueueItem(q, QueueItemJobTrace, QueueMeta{}, &wg)
+	wg.Done()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("wait group did not complete after the producer finished")
+	}
+}
+
+func TestEnqueueItem_PutFailureBalancesWaitGroup(t *testing.T) {
+	var wg sync.WaitGroup
+	q := testPutQueue{put: func([]byte) error { return errors.New("queue unavailable") }}
+	enqueueItem(q, QueueItemJobTrace, QueueMeta{}, &wg)
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("wait group retained a failed queue item")
+	}
 }
 
 func TestDownloadEnvArtifact_404Response(t *testing.T) {
