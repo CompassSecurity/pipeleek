@@ -8,7 +8,7 @@ require (
 	github.com/PuerkitoBio/goquery v1.14.0
 	github.com/benjaminnkem/minimatch-go v0.1.0
 	github.com/betterleaks/betterleaks/v2 v2.0.0-rc.16
-	github.com/bndr/gojenkins v1.2.0
+	github.com/bndr/gojenkins v1.3.0
 	github.com/docker/go-units v0.5.0
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/gofri/go-github-ratelimit/v2 v2.0.2
