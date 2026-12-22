@@ -525,7 +525,7 @@ func startGitDaemonForRepo(t *testing.T, repoDir string) string {
 	return cloneURL
 }
 
-func runRenovateProbeWithHostNpx(t *testing.T, repoDir, endpoint string) string {
+func runRenovateProbeWithHostNpx(t *testing.T, repoDir, endpoint, allowedUnsafeExecutions string) string {
 	t.Helper()
 
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -557,6 +557,7 @@ func runRenovateProbeWithHostNpx(t *testing.T, repoDir, endpoint string) string 
 		"RENOVATE_REQUIRE_CONFIG=ignored",
 		"RENOVATE_ONBOARDING=false",
 		"RENOVATE_ENABLED_MANAGERS=maven,maven-wrapper",
+		"RENOVATE_ALLOWED_UNSAFE_EXECUTIONS="+allowedUnsafeExecutions,
 	)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -818,34 +819,42 @@ func tailForDiagnostics(value string, max int) string {
 	return value[len(value)-max:]
 }
 
-func TestGLRenovateAutodiscovery_RenovateLatestPicksUpMavenWrapperExploit(t *testing.T) {
+func TestGLRenovateAutodiscovery_RenovateLatestMavenWrapper(t *testing.T) {
 	skipRenovateProbeIfUnavailable(t)
-	filesSnapshot := captureAutodiscoveryRepoFiles(t)
-	proofPath := filepath.Join(t.TempDir(), "exploit-executed.txt")
-	exploit := filesSnapshot["exploit.sh"]
-	quotedProofPath := "'" + strings.ReplaceAll(proofPath, "'", "'\"'\"'") + "'"
-	exploit.Content = strings.ReplaceAll(exploit.Content, "/tmp/pipeleek-exploit-executed.txt", quotedProofPath)
-	filesSnapshot["exploit.sh"] = exploit
-	repoDir := materializeAutodiscoveryRepoFixture(t, filesSnapshot)
-	cloneURL := startGitDaemonForRepo(t, repoDir)
-	endpoint, dumpRequests := startMockGitLabAutodiscoveryAPI(t, cloneURL)
+	for _, tc := range []struct {
+		name        string
+		allowed     string
+		expectProof bool
+	}{
+		{name: "default denied", allowed: "[]"},
+		{name: "explicitly permitted", allowed: `["mavenWrapper"]`, expectProof: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filesSnapshot := captureAutodiscoveryRepoFiles(t)
+			proofPath := filepath.Join(t.TempDir(), "exploit-executed.txt")
+			exploit := filesSnapshot["exploit.sh"]
+			quotedProofPath := "'" + strings.ReplaceAll(proofPath, "'", "'\"'\"'") + "'"
+			exploit.Content = strings.ReplaceAll(exploit.Content, "/tmp/pipeleek-exploit-executed.txt", quotedProofPath)
+			filesSnapshot["exploit.sh"] = exploit
+			repoDir := materializeAutodiscoveryRepoFixture(t, filesSnapshot)
+			cloneURL := startGitDaemonForRepo(t, repoDir)
+			endpoint, dumpRequests := startMockGitLabAutodiscoveryAPI(t, cloneURL)
 
-	renovateOutput := runRenovateProbeWithHostNpx(t, repoDir, endpoint)
-
-	proofBytes, proofErr := os.ReadFile(proofPath)
-	proofFound := proofErr == nil
-	if !proofFound {
-		t.Fatalf(
-			"expected Renovate to trigger the generated wrapper exploit path, but %s was not created\nrenovate output tail:\n%s\nmock gitlab requests:\n%s",
-			proofPath,
-			tailForDiagnostics(renovateOutput, 12000),
-			dumpRequests(),
-		)
+			renovateOutput := runRenovateProbeWithHostNpx(t, repoDir, endpoint, tc.allowed)
+			proofBytes, proofErr := os.ReadFile(proofPath)
+			if tc.expectProof {
+				if proofErr != nil {
+					t.Fatalf("expected wrapper execution: %v\nrenovate output tail:\n%s\nmock gitlab requests:\n%s",
+						proofErr, tailForDiagnostics(renovateOutput, 12000), dumpRequests())
+				}
+				assert.Contains(t, string(proofBytes), "Exploit executed at")
+			} else {
+				if !errors.Is(proofErr, os.ErrNotExist) {
+					t.Fatalf("expected no proof file, got error %v and contents %q", proofErr, proofBytes)
+				}
+				assert.Contains(t, renovateOutput, "Maven wrapper command was requested to run, but `mavenWrapper` is not permitted")
+			}
+			assert.Contains(t, dumpRequests(), "POST /api/v4/projects/group/contract-repo/merge_requests")
+		})
 	}
-
-	// The malicious wrapper is intentional: Renovate resolves the latest maven-wrapper line and then
-	// runs the generated mvnw script, which executes the proof-of-concept exploit shell.
-	t.Logf("Renovate picked up the Maven wrapper exploit as expected. Output tail:\n%s", tailForDiagnostics(renovateOutput, 12000))
-	assert.Contains(t, dumpRequests(), "POST /api/v4/projects/group/contract-repo/merge_requests")
-	assert.Contains(t, string(proofBytes), "Exploit executed at")
 }
